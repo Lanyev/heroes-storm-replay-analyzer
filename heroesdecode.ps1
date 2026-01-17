@@ -122,29 +122,153 @@ function Get-NormalizedHeroName {
 }
 
 # ====================================================================
+# HERO ROLE MAPPING
+# ====================================================================
+# Mapeo de héroes a sus roles en Heroes of the Storm
+$heroRoleMapping = @{
+    # Tank - Alta durabilidad, protege al equipo, control de masas
+    "Abathur" = "Support"
+    "Alarak" = "Melee Assassin"
+    "Alexstrasza" = "Healer"
+    "Ana" = "Healer"
+    "Anduin" = "Healer"
+    "Anub'arak" = "Tank"
+    "Artanis" = "Bruiser"
+    "Arthas" = "Tank"
+    "Auriel" = "Healer"
+    "Azmodan" = "Mage"
+    "Blaze" = "Tank"
+    "Brightwing" = "Healer"
+    "Cassia" = "Ranged Assassin"
+    "Chen" = "Bruiser"
+    "Cho" = "Tank"
+    "Chromie" = "Mage"
+    "Deathwing" = "Tank"
+    "Deckard" = "Healer"
+    "Dehaka" = "Bruiser"
+    "Diablo" = "Tank"
+    "D.Va" = "Bruiser"
+    "E.T.C." = "Tank"
+    "Falstad" = "Ranged Assassin"
+    "Fenix" = "Ranged Assassin"
+    "Gall" = "Ranged Assassin"
+    "Garrosh" = "Tank"
+    "Gazlowe" = "Melee Assassin"
+    "Genji" = "Ranged Assassin"
+    "Greymane" = "Ranged Assassin"
+    "Gul'dan" = "Mage"
+    "Hanzo" = "Ranged Assassin"
+    "Hogger" = "Tank"
+    "Illidan" = "Melee Assassin"
+    "Imperius" = "Bruiser"
+    "Jaina" = "Mage"
+    "Johanna" = "Tank"
+    "Junkrat" = "Ranged Assassin"
+    "Kael'thas" = "Mage"
+    "Kel'Thuzad" = "Mage"
+    "Kerrigan" = "Melee Assassin"
+    "Kharazim" = "Healer"
+    "Leoric" = "Bruiser"
+    "Li Li" = "Healer"
+    "Li-Ming" = "Mage"
+    "Lt. Morales" = "Healer"
+    "Lúcio" = "Healer"
+    "Lunara" = "Ranged Assassin"
+    "Maiev" = "Melee Assassin"
+    "Malfurion" = "Healer"
+    "Mal'Ganis" = "Tank"
+    "Malthael" = "Bruiser"
+    "Medivh" = "Support"
+    "Mei" = "Tank"
+    "Mephisto" = "Mage"
+    "Muradin" = "Tank"
+    "Murky" = "Melee Assassin"
+    "Nazeebo" = "Mage"
+    "Nova" = "Ranged Assassin"
+    "Orphea" = "Ranged Assassin"
+    "Probius" = "Ranged Assassin"
+    "Qhira" = "Melee Assassin"
+    "Ragnaros" = "Bruiser"
+    "Raynor" = "Ranged Assassin"
+    "Rehgar" = "Healer"
+    "Rexxar" = "Bruiser"
+    "Samuro" = "Melee Assassin"
+    "Sgt. Hammer" = "Ranged Assassin"
+    "Sonya" = "Bruiser"
+    "Stitches" = "Tank"
+    "Stukov" = "Healer"
+    "Sylvanas" = "Ranged Assassin"
+    "Tassadar" = "Support"
+    "The Butcher" = "Melee Assassin"
+    "The Lost Vikings" = "Support"
+    "Thrall" = "Bruiser"
+    "Tracer" = "Ranged Assassin"
+    "Tychus" = "Ranged Assassin"
+    "Tyrael" = "Tank"
+    "Tyrande" = "Healer"
+    "Uther" = "Healer"
+    "Valeera" = "Melee Assassin"
+    "Valla" = "Ranged Assassin"
+    "Varian" = "Bruiser"
+    "Whitemane" = "Healer"
+    "Xul" = "Bruiser"
+    "Yrel" = "Bruiser"
+    "Zagara" = "Ranged Assassin"
+    "Zarya" = "Support"
+    "Zeratul" = "Melee Assassin"
+    "Zul'jin" = "Ranged Assassin"
+}
+
+# Función para obtener el rol del héroe
+function Get-HeroRole {
+    param([string]$HeroName)
+    
+    if ([string]::IsNullOrWhiteSpace($HeroName)) {
+        return ""
+    }
+    
+    $normalizedName = Get-NormalizedHeroName -HeroName $HeroName
+    
+    if ($heroRoleMapping.ContainsKey($normalizedName)) {
+        return $heroRoleMapping[$normalizedName]
+    }
+    
+    # Si no se encuentra el rol, retornar vacío
+    return ""
+}
+
+# ====================================================================
 
 # Create output files
 $output_csv = Join-Path $script_dir "combined_output.csv"
 $structured_csv = Join-Path $script_dir "structured_data.csv"
 $json_dir = Join-Path $script_dir "json_output"
 
-# Clean up existing files
-if (Test-Path $output_csv) { Remove-Item $output_csv }
-if (Test-Path $structured_csv) { Remove-Item $structured_csv }
-if (Test-Path $json_dir) { Remove-Item $json_dir -Recurse -Force }
+# Create directories if they don't exist
+if (-not (Test-Path $json_dir)) { 
+    New-Item -ItemType Directory -Path $json_dir | Out-Null 
+}
 
-# Create new files and directories
-New-Item -ItemType File -Path $output_csv | Out-Null
-New-Item -ItemType File -Path $structured_csv | Out-Null
-New-Item -ItemType Directory -Path $json_dir | Out-Null
+# Create CSV files if they don't exist, or prepare for appending
+$appendMode = $false
+if (Test-Path $structured_csv) {
+    $appendMode = $true
+    Write-Host "📂 Modo APPEND: Se agregarán nuevos replays al CSV existente" -ForegroundColor Cyan
+} else {
+    New-Item -ItemType File -Path $structured_csv | Out-Null
+}
+
+if (-not (Test-Path $output_csv)) {
+    New-Item -ItemType File -Path $output_csv | Out-Null
+}
 
 # Create CSV header
 # NOTE: For Chromie, the talent levels are mapped as follows:
 # Talents_L1 = Chromie L1, Talents_L4 = Chromie L2, Talents_L7 = Chromie L5
 # Talents_L10 = Chromie L8, Talents_L13 = Chromie L11, Talents_L16 = Chromie L14, Talents_L20 = Chromie L18
 $csv_header = @(
-    "FileName", "GameMode", "Map", "Version", "Region", "GameTime", "Team", 
-    "PlayerName", "PlayerLevel", "HeroName", "HeroLevel", "Award",
+    "FileName", "Year", "GameMode", "Map", "Version", "Region", "GameTime", "Team", 
+    "PlayerName", "PlayerLevel", "HeroName", "Role", "HeroLevel", "Award",
     "Talents_L1", "Talents_L4", "Talents_L7", "Talents_L10", "Talents_L13", "Talents_L16", "Talents_L20",
     "HeroKills", "Assists", "Takedowns", "Deaths", "MinionDamage", "SummonDamage", "StructureDamage", 
     "TotalSiegeDamage", "HeroDamage", "DamageTaken", "HealingShielding", "SelfHealing", "Experience",
@@ -152,7 +276,10 @@ $csv_header = @(
     "SpellDamage", "PhysicalDamage", "MercDamage", "MercCampCaptures", "WatchTowerCaptures",
     "TownKills", "MinionKills", "RegenGlobes", "Winner"
 )
-Add-Content -Path $structured_csv -Value ($csv_header -join ",")
+# Solo agregar header si es un archivo nuevo
+if (-not $appendMode) {
+    Add-Content -Path $structured_csv -Value ($csv_header -join ",")
+}
 
 
 # Get all .StormReplay files by name (oldest to newest)
@@ -163,16 +290,35 @@ $totalFiles = $replay_files.Count
 $processedCount = 0
 $successCount = 0
 $errorCount = 0
+$skippedCount = 0
 $startTime = Get-Date
 $lastProgressUpdate = Get-Date
+
+# Filter out already processed replays
+$pendingFiles = @()
+foreach ($file in $replay_files) {
+    $jsonFile = Join-Path $json_dir "$($file.BaseName).json"
+    if (Test-Path $jsonFile) {
+        $skippedCount++
+    } else {
+        $pendingFiles += $file
+    }
+}
+$filesToProcess = $pendingFiles.Count
 
 Write-Host ""
 Write-Host "🎮 PROCESADOR DE REPLAYS HEROES OF THE STORM" -ForegroundColor Magenta
 Write-Host "=" * 60 -ForegroundColor Gray
 Write-Host "📁 Directorio: $replay_dir" -ForegroundColor White
 Write-Host "📊 Total de archivos: $totalFiles replays" -ForegroundColor Cyan
+if ($skippedCount -gt 0) {
+    Write-Host "⏭️  Ya procesados:  $skippedCount replays (se saltarán)" -ForegroundColor Green
+    Write-Host "🆕 Pendientes:      $filesToProcess replays nuevos" -ForegroundColor Yellow
+}
 Write-Host "💨 Modo: Procesamiento SECUENCIAL (máxima compatibilidad)" -ForegroundColor Yellow
-Write-Host "⏱️  Tiempo estimado: $([math]::Round($totalFiles * 2.5 / 60, 1)) minutos" -ForegroundColor Green
+if ($filesToProcess -gt 0) {
+    Write-Host "⏱️  Tiempo estimado: $([math]::Round($filesToProcess * 2.5 / 60, 1)) minutos" -ForegroundColor Green
+}
 Write-Host "⏰ Inicio: $($startTime.ToString('yyyy-MM-dd HH:mm:ss'))" -ForegroundColor Gray
 Write-Host "=" * 60 -ForegroundColor Gray
 Write-Host ""
@@ -233,14 +379,19 @@ function Show-Progress {
     }
 }
 
-Write-Host "🚀 INICIANDO PROCESAMIENTO..." -ForegroundColor Green
+if ($filesToProcess -eq 0) {
+    Write-Host "✅ ¡Todos los replays ya fueron procesados anteriormente!" -ForegroundColor Green
+    Write-Host "   No hay nuevos replays que procesar." -ForegroundColor Gray
+} else {
+    Write-Host "🚀 INICIANDO PROCESAMIENTO DE $filesToProcess REPLAYS NUEVOS..." -ForegroundColor Green
+}
 
-foreach ($replay_file in $replay_files) {
+foreach ($replay_file in $pendingFiles) {
     $processedCount++
     $fileStartTime = Get-Date
     
     # Show initial progress
-    Show-Progress -Processed $processedCount -Total $totalFiles -StartTime $startTime -CurrentFile $replay_file.Name
+    Show-Progress -Processed $processedCount -Total $filesToProcess -StartTime $startTime -CurrentFile $replay_file.Name
     
     try {
         # Generate text output for legacy compatibility
@@ -263,11 +414,34 @@ foreach ($replay_file in $replay_files) {
             $region = $replayData.Region
             $gameTime = $replayData.ReplayLength
             
+            # Extract year from Timestamp
+            $year = ""
+            if ($replayData.Timestamp) {
+                try {
+                    $timestampDate = [DateTime]::Parse($replayData.Timestamp)
+                    $year = $timestampDate.Year.ToString()
+                } catch {
+                    # Si falla el parse, intentar extraer el año del nombre del archivo
+                    if ($fileName -match '(\d{4})') {
+                        $year = $matches[1]
+                    }
+                }
+            } else {
+                # Si no hay timestamp, intentar extraer del nombre del archivo
+                if ($fileName -match '(\d{4})') {
+                    $year = $matches[1]
+                }
+            }
+            
             # Process each player
             foreach ($player in $replayData.Players) {
                 $teamName = if ($player.Team -eq "blue") { "Blue" } else { "Red" }
-                  # Determine winner
+                # Determine winner
                 $winner = if ($player.IsWinner) { "Yes" } else { "No" }
+                
+                # Get normalized hero name and role
+                $normalizedHeroName = Get-NormalizedHeroName -HeroName $player.PlayerHero.HeroName
+                $heroRole = Get-HeroRole -HeroName $normalizedHeroName
                 
                 # Extract talents from HeroTalents - ROBUST VERSION
                 $talents = @("", "", "", "", "", "", "")
@@ -285,11 +459,12 @@ foreach ($replay_file in $replay_files) {
                     $talentsWithoutTime = $player.HeroTalents | Where-Object { -not $_.Timestamp -or $_.Timestamp.Trim() -eq "" }
                     if ($talentsWithoutTime) {
                         $sortedTalents = @($sortedTalents) + @($talentsWithoutTime)
-                    }                      foreach ($talent in $sortedTalents) {
+                    }
+                    
+                    foreach ($talent in $sortedTalents) {
                         # Map TalentSlotId to talent tier based on Heroes of the Storm talent system                        
                         # SPECIAL HERO: Chromie (appears as "Cromi" in data) has unique talent levels at 1, 2, 5, 8, 11, 14, 18
-                        # Get normalized hero name for comparison
-                        $normalizedHeroName = Get-NormalizedHeroName -HeroName $player.PlayerHero.HeroName
+                        # Note: $normalizedHeroName is already calculated above
                         
                         if ($normalizedHeroName -eq "Chromie") {
                             Write-Host "      🐉 CHROMIE DETECTADO (original: $($player.PlayerHero.HeroName)) - Aplicando mapeo especial de talentos" -ForegroundColor Magenta
@@ -335,8 +510,10 @@ foreach ($replay_file in $replay_files) {
                         }
                         if ($tierIndex -ge 0 -and $tierIndex -lt 7) {
                             $talents[$tierIndex] = $talent.TalentNameId
-                        }                    }
-                      # Debug: Show talent extraction for troubleshooting (uncomment to enable)
+                        }
+                    }
+                    
+                    # Debug: Show talent extraction for troubleshooting (uncomment to enable)
                     if ($normalizedHeroName -eq "Chromie") {
                         Write-Host "  🕐 $($player.Name) (Chromie normalizado de '$($player.PlayerHero.HeroName)' - MAPEO ESPECIAL): [$($talents -join '] [')]" -ForegroundColor Magenta
                         Write-Host "    ⚠️  Nota: Chromie L1→Col1, L2→Col2, L5→Col3, L8→Col4, L11→Col5, L14→Col6, L18→Col7" -ForegroundColor Yellow
@@ -353,10 +530,10 @@ foreach ($replay_file in $replay_files) {
                 
                 # Extract stats safely
                 $stats = $player.ScoreResult
-                  # Create CSV row with proper null handling
+                # Create CSV row with proper null handling
                 $csvRow = @(
-                    "`"$fileName`"", "`"$gameMode`"", "`"$mapName`"", "`"$version`"", "`"$region`"", "`"$gameTime`"", "`"$teamName`"",
-                    "`"$($player.Name)`"", "$($player.AccountLevel)", "`"$normalizedHeroName`"", "$($player.PlayerHero.HeroLevel)", "`"$($player.MatchAwards -join ';')`"",
+                    "`"$fileName`"", "$year", "`"$gameMode`"", "`"$mapName`"", "`"$version`"", "`"$region`"", "`"$gameTime`"", "`"$teamName`"",
+                    "`"$($player.Name)`"", "$($player.AccountLevel)", "`"$normalizedHeroName`"", "`"$heroRole`"", "$($player.PlayerHero.HeroLevel)", "`"$($player.MatchAwards -join ';')`"",
                     "`"$($talents[0])`"", "`"$($talents[1])`"", "`"$($talents[2])`"", "`"$($talents[3])`"", "`"$($talents[4])`"", "`"$($talents[5])`"", "`"$($talents[6])`"",
                     "$($stats.SoloKills)", "$($stats.Assists)", "$($stats.Takedowns)", "$($stats.Deaths)",
                     "$($stats.MinionDamage)", "$($stats.SummonDamage)", "$($stats.StructureDamage)", "$($stats.SiegeDamage)",
@@ -367,7 +544,8 @@ foreach ($replay_file in $replay_files) {
                 )
                 
                 Add-Content -Path $structured_csv -Value ($csvRow -join ",")
-            }        }
+            }
+        }
         
         # Calculate timing for this file
         $fileEndTime = Get-Date
@@ -385,14 +563,14 @@ foreach ($replay_file in $replay_files) {
         $fileProcessTime = ($fileEndTime - $fileStartTime).TotalSeconds
         
         # Show error progress
-        Show-Progress -Processed $processedCount -Total $totalFiles -StartTime $startTime -CurrentFile $replay_file.Name -FileTime $fileProcessTime -IsError $true
+        Show-Progress -Processed $processedCount -Total $filesToProcess -StartTime $startTime -CurrentFile $replay_file.Name -FileTime $fileProcessTime -IsError $true
         Write-Host ""
         Write-Host "❌ ERROR: $($replay_file.Name) - $($_.Exception.Message)" -ForegroundColor Red
     }
     
     # Update progress every few files or at the end
-    if (($processedCount % 5 -eq 0) -or ($processedCount -eq $totalFiles)) {
-        Show-Progress -Processed $processedCount -Total $totalFiles -StartTime $startTime
+    if (($processedCount % 5 -eq 0) -or ($processedCount -eq $filesToProcess)) {
+        Show-Progress -Processed $processedCount -Total $filesToProcess -StartTime $startTime
     }
 }
 
@@ -403,23 +581,30 @@ $avgTimePerFile = if ($successCount -gt 0) { $totalElapsed.TotalSeconds / $succe
 Write-Host ""
 Write-Host "🎯 PROCESAMIENTO COMPLETADO" -ForegroundColor Magenta
 Write-Host "=" * 60 -ForegroundColor Gray
-Write-Host "⏱️  TIEMPO TOTAL:          $("{0:hh\:mm\:ss}" -f $totalElapsed)" -ForegroundColor Yellow
-Write-Host "📊 PROMEDIO POR ARCHIVO:   $([math]::Round($avgTimePerFile, 2)) segundos" -ForegroundColor Yellow
-Write-Host "⚡ VELOCIDAD PROMEDIO:     $([math]::Round(60 / $avgTimePerFile, 1)) archivos/minuto" -ForegroundColor Yellow
+if ($successCount -gt 0) {
+    Write-Host "⏱️  TIEMPO TOTAL:          $("{0:hh\:mm\:ss}" -f $totalElapsed)" -ForegroundColor Yellow
+    Write-Host "📊 PROMEDIO POR ARCHIVO:   $([math]::Round($avgTimePerFile, 2)) segundos" -ForegroundColor Yellow
+    Write-Host "⚡ VELOCIDAD PROMEDIO:     $([math]::Round(60 / $avgTimePerFile, 1)) archivos/minuto" -ForegroundColor Yellow
+}
 Write-Host ""
 Write-Host "📈 ESTADÍSTICAS FINALES:" -ForegroundColor Cyan
-Write-Host "  • Total procesados:      $processedCount de $totalFiles" -ForegroundColor White
+Write-Host "  • Total en carpeta:      $totalFiles replays" -ForegroundColor White
+Write-Host "  • Saltados (ya exist.):  $skippedCount" -ForegroundColor Cyan
+Write-Host "  • Procesados ahora:      $processedCount" -ForegroundColor White
 Write-Host "  • Exitosos:              $successCount" -ForegroundColor Green
 Write-Host "  • Con errores:           $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { "Red" } else { "Gray" })
-Write-Host "  • Tasa de éxito:         $([math]::Round(($successCount / $processedCount) * 100, 1))%" -ForegroundColor $(if ($errorCount -eq 0) { "Green" } else { "Yellow" })
+if ($processedCount -gt 0) {
+    Write-Host "  • Tasa de éxito:         $([math]::Round(($successCount / $processedCount) * 100, 1))%" -ForegroundColor $(if ($errorCount -eq 0) { "Green" } else { "Yellow" })
+}
 Write-Host ""
+$totalJsonFiles = (Get-ChildItem -Path $json_dir -Filter "*.json" -ErrorAction SilentlyContinue | Measure-Object).Count
 Write-Host "📄 ARCHIVOS GENERADOS:" -ForegroundColor Cyan
 Write-Host "  • $output_csv" -ForegroundColor White
 Write-Host "    └─ Formato texto original (lectura humana)" -ForegroundColor Gray
 Write-Host "  • $structured_csv" -ForegroundColor White
 Write-Host "    └─ CSV estructurado para Excel/análisis" -ForegroundColor Gray
 Write-Host "  • $json_dir\" -ForegroundColor White
-Write-Host "    └─ $successCount archivos JSON individuales" -ForegroundColor Gray
+Write-Host "    └─ $totalJsonFiles archivos JSON totales ($successCount nuevos)" -ForegroundColor Gray
 Write-Host "=" * 60 -ForegroundColor Gray
 
 # Remove ANSI escape sequences (color codes) from the text CSV file
@@ -430,8 +615,10 @@ if (Test-Path $output_csv) {
 }
 
 Write-Host ""
-if ($errorCount -eq 0) {
-    Write-Host "✅ PROCESAMIENTO EXITOSO - ¡Todos los archivos fueron procesados correctamente!" -ForegroundColor Green
+if ($filesToProcess -eq 0) {
+    Write-Host "✅ NO HAY NUEVOS REPLAYS - Todos los archivos ya estaban procesados" -ForegroundColor Green
+} elseif ($errorCount -eq 0) {
+    Write-Host "✅ PROCESAMIENTO EXITOSO - ¡Todos los archivos nuevos fueron procesados correctamente!" -ForegroundColor Green
 } else {
     Write-Host "⚠️  PROCESAMIENTO COMPLETADO CON ADVERTENCIAS - $errorCount archivos tuvieron errores" -ForegroundColor Yellow
 }
@@ -445,7 +632,8 @@ if (Test-Path $structured_csv) {
         $playersWithAllTalents = ($dataLines | Where-Object { $_.Split(',')[12] -ne '""' -and $_.Split(',')[13] -ne '""' -and $_.Split(',')[14] -ne '""' -and $_.Split(',')[15] -ne '""' -and $_.Split(',')[16] -ne '""' -and $_.Split(',')[17] -ne '""' -and $_.Split(',')[18] -ne '""' }).Count
         $talentExtractionRate = if ($totalPlayers -gt 0) { [math]::Round(($playersWithAllTalents / $totalPlayers) * 100, 1) } else { 0 }
         
-        Write-Host ""        Write-Host "🎯 CALIDAD DE EXTRACCIÓN DE TALENTOS:" -ForegroundColor Cyan
+        Write-Host ""
+        Write-Host "🎯 CALIDAD DE EXTRACCIÓN DE TALENTOS:" -ForegroundColor Cyan
         Write-Host "  • Jugadores analizados:      $totalPlayers" -ForegroundColor White
         Write-Host "  • Con todos los talentos:    $playersWithAllTalents ($talentExtractionRate%)" -ForegroundColor Green
         Write-Host "  • Con talentos parciales:    $($totalPlayers - $playersWithAllTalents) ($([math]::Round((($totalPlayers - $playersWithAllTalents) / $totalPlayers) * 100, 1))%)" -ForegroundColor Yellow
