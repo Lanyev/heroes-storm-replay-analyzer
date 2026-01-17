@@ -1,3 +1,15 @@
+# ====================================================================
+# FLAGS DE EJECUCION (performance / logging)
+# $ExportCombinedText: genera combined_output.csv (texto) [default: $false]
+# $DebugLog: habilita logs detallados por jugador/talento [default: $false]
+# $ParallelJson: genera JSON en paralelo (PS 7+) [default: $false]
+# $ThrottleLimit: limite de paralelismo para JSON [default: 6]
+# ====================================================================
+$ExportCombinedText = $false
+$DebugLog = $false
+$ParallelJson = $false
+$ThrottleLimit = 6
+
 # Define the directory where your replay files are located
 $script_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $replay_dir = Join-Path $script_dir "Saves"
@@ -113,7 +125,9 @@ function Get-NormalizedHeroName {
     # Si existe mapeo directo, usarlo
     if ($heroMapping.ContainsKey($trimmedName)) {
         $mappedName = $heroMapping[$trimmedName]
-        Write-Host "      🗺️  Mapeo: '$trimmedName' -> '$mappedName'" -ForegroundColor Yellow
+        if ($DebugLog) {
+            Write-Host "      [MAPEO] '$trimmedName' -> '$mappedName'" -ForegroundColor Yellow
+        }
         return $mappedName
     }
     
@@ -252,13 +266,20 @@ if (-not (Test-Path $json_dir)) {
 # Create CSV files if they don't exist, or prepare for appending
 $appendMode = $false
 if (Test-Path $structured_csv) {
-    $appendMode = $true
-    Write-Host "📂 Modo APPEND: Se agregarán nuevos replays al CSV existente" -ForegroundColor Cyan
+    $existingLength = (Get-Item $structured_csv).Length
+    if ($existingLength -gt 0) {
+        $appendMode = $true
+    }
+}
+if ($appendMode) {
+    Write-Host "Modo APPEND: Se agregaran nuevos replays al CSV existente" -ForegroundColor Cyan
 } else {
-    New-Item -ItemType File -Path $structured_csv | Out-Null
+    if (-not (Test-Path $structured_csv)) {
+        New-Item -ItemType File -Path $structured_csv | Out-Null
+    }
 }
 
-if (-not (Test-Path $output_csv)) {
+if ($ExportCombinedText -and -not (Test-Path $output_csv)) {
     New-Item -ItemType File -Path $output_csv | Out-Null
 }
 
@@ -292,13 +313,19 @@ $successCount = 0
 $errorCount = 0
 $skippedCount = 0
 $startTime = Get-Date
-$lastProgressUpdate = Get-Date
+
+# Pre-cargar JSON existentes para evitar Test-Path en el loop
+$existingJson = @{}
+if (Test-Path $json_dir) {
+    Get-ChildItem -Path $json_dir -Filter "*.json" -ErrorAction SilentlyContinue | ForEach-Object {
+        $existingJson[$_.BaseName] = $true
+    }
+}
 
 # Filter out already processed replays
 $pendingFiles = @()
 foreach ($file in $replay_files) {
-    $jsonFile = Join-Path $json_dir "$($file.BaseName).json"
-    if (Test-Path $jsonFile) {
+    if ($existingJson.ContainsKey($file.BaseName)) {
         $skippedCount++
     } else {
         $pendingFiles += $file
@@ -307,19 +334,24 @@ foreach ($file in $replay_files) {
 $filesToProcess = $pendingFiles.Count
 
 Write-Host ""
-Write-Host "🎮 PROCESADOR DE REPLAYS HEROES OF THE STORM" -ForegroundColor Magenta
+Write-Host "PROCESADOR DE REPLAYS HEROES OF THE STORM" -ForegroundColor Magenta
 Write-Host "=" * 60 -ForegroundColor Gray
-Write-Host "📁 Directorio: $replay_dir" -ForegroundColor White
-Write-Host "📊 Total de archivos: $totalFiles replays" -ForegroundColor Cyan
+Write-Host "Directorio: $replay_dir" -ForegroundColor White
+Write-Host "Total de archivos: $totalFiles replays" -ForegroundColor Cyan
 if ($skippedCount -gt 0) {
-    Write-Host "⏭️  Ya procesados:  $skippedCount replays (se saltarán)" -ForegroundColor Green
-    Write-Host "🆕 Pendientes:      $filesToProcess replays nuevos" -ForegroundColor Yellow
+    Write-Host "Ya procesados:  $skippedCount replays (se saltaran)" -ForegroundColor Green
+    Write-Host "Pendientes:      $filesToProcess replays nuevos" -ForegroundColor Yellow
 }
-Write-Host "💨 Modo: Procesamiento SECUENCIAL (máxima compatibilidad)" -ForegroundColor Yellow
+if ($ParallelJson -and $PSVersionTable.PSVersion.Major -ge 7) {
+    Write-Host "Modo: JSON en paralelo + CSV secuencial" -ForegroundColor Yellow
+    Write-Host "ThrottleLimit: $ThrottleLimit" -ForegroundColor Yellow
+} else {
+    Write-Host "Modo: Procesamiento SECUENCIAL (maxima compatibilidad)" -ForegroundColor Yellow
+}
 if ($filesToProcess -gt 0) {
-    Write-Host "⏱️  Tiempo estimado: $([math]::Round($filesToProcess * 2.5 / 60, 1)) minutos" -ForegroundColor Green
+    Write-Host "Tiempo estimado: $([math]::Round($filesToProcess * 2.5 / 60, 1)) minutos" -ForegroundColor Green
 }
-Write-Host "⏰ Inicio: $($startTime.ToString('yyyy-MM-dd HH:mm:ss'))" -ForegroundColor Gray
+Write-Host "Inicio: $($startTime.ToString('yyyy-MM-dd HH:mm:ss'))" -ForegroundColor Gray
 Write-Host "=" * 60 -ForegroundColor Gray
 Write-Host ""
 
@@ -360,19 +392,29 @@ function Show-Progress {
         Write-Host "┌─ PROGRESO ─────────────────────────────────────────────────────┐" -ForegroundColor Cyan
         Write-Host "│ [$progressBar] $percentComplete%" -ForegroundColor Green
         Write-Host "│" -ForegroundColor Cyan
-        Write-Host "│ 📊 Archivos:    $Processed / $Total procesados" -ForegroundColor White
-        Write-Host "│ ✅ Exitosos:    $successCount" -ForegroundColor Green
-        Write-Host "│ ❌ Errores:     $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { "Red" } else { "Gray" })
-        Write-Host "│ ⚡ Velocidad:    $rateStr archivos/minuto" -ForegroundColor Yellow
+        Write-Host "│ Archivos:    $Processed / $Total procesados" -ForegroundColor White
+        Write-Host "│ Exitosos:    $successCount" -ForegroundColor Green
+        Write-Host "│ Errores:     $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { "Red" } else { "Gray" })
+        Write-Host "│ Velocidad:    $rateStr archivos/minuto" -ForegroundColor Yellow
         Write-Host "│" -ForegroundColor Cyan
-        Write-Host "│ ⏱️  Transcurrido: $elapsedStr" -ForegroundColor White
-        Write-Host "│ ⏳ Restante:     $remainingStr" -ForegroundColor Yellow
-        Write-Host "│ 🎯 Finaliza:     $completionStr" -ForegroundColor Green
+        Write-Host "│ Transcurrido: $elapsedStr" -ForegroundColor White
+        Write-Host "│ Restante:     $remainingStr" -ForegroundColor Yellow
+        Write-Host "│ Finaliza:     $completionStr" -ForegroundColor Green
         Write-Host "│" -ForegroundColor Cyan
         if ($CurrentFile -ne "") {
-            $statusIcon = if ($IsError) { "❌" } else { "🔄" }
-            $statusColor = if ($IsError) { "Red" } else { "Cyan" }
-            $fileTimeStr = if ($FileTime -gt 0) { " (${FileTime:F1}s)" } else { "" }
+            if ($IsError) {
+                $statusIcon = '[ERROR]'
+                $statusColor = "Red"
+            } else {
+                $statusIcon = '[PROC]'
+                $statusColor = "Cyan"
+            }
+            if ($FileTime -gt 0) {
+                $timeFormatted = "{0:F1}" -f $FileTime
+                $fileTimeStr = ' (' + $timeFormatted + ' seg)'
+            } else {
+                $fileTimeStr = ""
+            }
             Write-Host "│ $statusIcon Actual:      $CurrentFile$fileTimeStr" -ForegroundColor $statusColor
         }
         Write-Host "└────────────────────────────────────────────────────────────────┘" -ForegroundColor Cyan
@@ -380,10 +422,24 @@ function Show-Progress {
 }
 
 if ($filesToProcess -eq 0) {
-    Write-Host "✅ ¡Todos los replays ya fueron procesados anteriormente!" -ForegroundColor Green
+    Write-Host "Todos los replays ya fueron procesados anteriormente!" -ForegroundColor Green
     Write-Host "   No hay nuevos replays que procesar." -ForegroundColor Gray
 } else {
-    Write-Host "🚀 INICIANDO PROCESAMIENTO DE $filesToProcess REPLAYS NUEVOS..." -ForegroundColor Green
+    Write-Host "INICIANDO PROCESAMIENTO DE $filesToProcess REPLAYS NUEVOS..." -ForegroundColor Green
+}
+
+# Phase A: JSON en paralelo (opcional)
+if ($ParallelJson -and $PSVersionTable.PSVersion.Major -ge 7 -and $filesToProcess -gt 0) {
+    Write-Host ""
+    Write-Host "FASE A: Generando JSON en paralelo..." -ForegroundColor Cyan
+    $pendingFiles | ForEach-Object -Parallel {
+        try {
+            & dotnet heroes-decode get-json --replay-path "$($_.FullName)" --output-directory $using:json_dir --no-json-display 2>$null
+        } catch {
+            Write-Host "ERROR JSON: $($_.Name) - $($_.Exception.Message)" -ForegroundColor Red
+        }
+    } -ThrottleLimit $ThrottleLimit
+    Write-Host "FASE A completada." -ForegroundColor Green
 }
 
 foreach ($replay_file in $pendingFiles) {
@@ -394,12 +450,16 @@ foreach ($replay_file in $pendingFiles) {
     Show-Progress -Processed $processedCount -Total $filesToProcess -StartTime $startTime -CurrentFile $replay_file.Name
     
     try {
-        # Generate text output for legacy compatibility
-        $textOutput = & dotnet heroes-decode --replay-path "$($replay_file.FullName)" --show-player-stats --show-player-talents
-        Add-Content -Path $output_csv -Value $textOutput
+        # Generate text output for legacy compatibility (opcional)
+        if ($ExportCombinedText) {
+            $textOutput = & dotnet heroes-decode --replay-path "$($replay_file.FullName)" --show-player-stats --show-player-talents
+            Add-Content -Path $output_csv -Value $textOutput
+        }
         
         # Generate JSON output
-        $null = & dotnet heroes-decode get-json --replay-path "$($replay_file.FullName)" --output-directory $json_dir --no-json-display 2>$null
+        if (-not $ParallelJson) {
+            $null = & dotnet heroes-decode get-json --replay-path "$($replay_file.FullName)" --output-directory $json_dir --no-json-display 2>$null
+        }
         
         # Parse JSON for structured CSV
         $jsonFile = Join-Path $json_dir "$($replay_file.BaseName).json"
@@ -434,6 +494,7 @@ foreach ($replay_file in $pendingFiles) {
             }
             
             # Process each player
+            $csvBuilder = New-Object System.Text.StringBuilder
             foreach ($player in $replayData.Players) {
                 $teamName = if ($player.Team -eq "blue") { "Blue" } else { "Red" }
                 # Determine winner
@@ -467,7 +528,9 @@ foreach ($replay_file in $pendingFiles) {
                         # Note: $normalizedHeroName is already calculated above
                         
                         if ($normalizedHeroName -eq "Chromie") {
-                            Write-Host "      🐉 CHROMIE DETECTADO (original: $($player.PlayerHero.HeroName)) - Aplicando mapeo especial de talentos" -ForegroundColor Magenta
+                            if ($DebugLog) {
+                                Write-Host "      [CHROMIE] DETECTADO (original: $($player.PlayerHero.HeroName)) - Aplicando mapeo especial de talentos" -ForegroundColor Magenta
+                            }
                             $tierIndex = switch ($talent.TalentSlotId) {
                                 # Chromie Level 1 (slot 0)
                                 0 { 0 }
@@ -513,17 +576,19 @@ foreach ($replay_file in $pendingFiles) {
                         }
                     }
                     
-                    # Debug: Show talent extraction for troubleshooting (uncomment to enable)
-                    if ($normalizedHeroName -eq "Chromie") {
-                        Write-Host "  🕐 $($player.Name) (Chromie normalizado de '$($player.PlayerHero.HeroName)' - MAPEO ESPECIAL): [$($talents -join '] [')]" -ForegroundColor Magenta
-                        Write-Host "    ⚠️  Nota: Chromie L1→Col1, L2→Col2, L5→Col3, L8→Col4, L11→Col5, L14→Col6, L18→Col7" -ForegroundColor Yellow
-                    } else {
-                        Write-Host "  🔍 $($player.Name) ($normalizedHeroName): [$($talents -join '] [')]" -ForegroundColor DarkGray
-                    }
-                    Write-Host "    📊 Talentos RAW: $($player.HeroTalents.Count) encontrados" -ForegroundColor DarkYellow
-                    if ($player.HeroTalents.Count -gt 0) {
-                        foreach ($t in $player.HeroTalents) {
-                            Write-Host "      SlotId:$($t.TalentSlotId) | Name:$($t.TalentNameId) | Time:[$($t.Timestamp)]" -ForegroundColor DarkGray
+                    # Debug: Show talent extraction for troubleshooting
+                    if ($DebugLog) {
+                        if ($normalizedHeroName -eq "Chromie") {
+                            Write-Host "  [$($player.Name)] (Chromie normalizado de '$($player.PlayerHero.HeroName)' - MAPEO ESPECIAL): [$($talents -join '] [')]" -ForegroundColor Magenta
+                            Write-Host "    [NOTA] Chromie L1->Col1, L2->Col2, L5->Col3, L8->Col4, L11->Col5, L14->Col6, L18->Col7" -ForegroundColor Yellow
+                        } else {
+                            Write-Host "  [$($player.Name)] ($normalizedHeroName): [$($talents -join '] [')]" -ForegroundColor DarkGray
+                        }
+                        Write-Host "    Talentos RAW: $($player.HeroTalents.Count) encontrados" -ForegroundColor DarkYellow
+                        if ($player.HeroTalents.Count -gt 0) {
+                            foreach ($t in $player.HeroTalents) {
+                                Write-Host "      SlotId:$($t.TalentSlotId) | Name:$($t.TalentNameId) | Time:[$($t.Timestamp)]" -ForegroundColor DarkGray
+                            }
                         }
                     }
                 }
@@ -543,7 +608,13 @@ foreach ($replay_file in $pendingFiles) {
                     "$($stats.TownKills)", "$($stats.MinionKills)", "$($stats.RegenGlobes)", "`"$winner`""
                 )
                 
-                Add-Content -Path $structured_csv -Value ($csvRow -join ",")
+                $csvLine = $csvRow -join ','
+                [void]$csvBuilder.AppendLine($csvLine)
+            }
+            
+            if ($csvBuilder.Length -gt 0) {
+                $csvChunk = $csvBuilder.ToString().TrimEnd("`r", "`n")
+                Add-Content -Path $structured_csv -Value $csvChunk
             }
         }
         
@@ -554,7 +625,9 @@ foreach ($replay_file in $pendingFiles) {
         
         # Show success progress
         Write-Host ""
-        Write-Host "✅ COMPLETADO: $($replay_file.Name) (${fileProcessTime:F1}s)" -ForegroundColor Green
+        $timeStr = "{0:F1}" -f $fileProcessTime
+        $timeDisplay = $timeStr + ' seg'
+        Write-Host "COMPLETADO: $($replay_file.Name) ($timeDisplay)" -ForegroundColor Green
         
     }
     catch {
@@ -565,7 +638,7 @@ foreach ($replay_file in $pendingFiles) {
         # Show error progress
         Show-Progress -Processed $processedCount -Total $filesToProcess -StartTime $startTime -CurrentFile $replay_file.Name -FileTime $fileProcessTime -IsError $true
         Write-Host ""
-        Write-Host "❌ ERROR: $($replay_file.Name) - $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "ERROR: $($replay_file.Name) - $($_.Exception.Message)" -ForegroundColor Red
     }
     
     # Update progress every few files or at the end
@@ -579,36 +652,41 @@ $totalElapsed = $endTime - $startTime
 $avgTimePerFile = if ($successCount -gt 0) { $totalElapsed.TotalSeconds / $successCount } else { 0 }
 
 Write-Host ""
-Write-Host "🎯 PROCESAMIENTO COMPLETADO" -ForegroundColor Magenta
+Write-Host "PROCESAMIENTO COMPLETADO" -ForegroundColor Magenta
 Write-Host "=" * 60 -ForegroundColor Gray
 if ($successCount -gt 0) {
-    Write-Host "⏱️  TIEMPO TOTAL:          $("{0:hh\:mm\:ss}" -f $totalElapsed)" -ForegroundColor Yellow
-    Write-Host "📊 PROMEDIO POR ARCHIVO:   $([math]::Round($avgTimePerFile, 2)) segundos" -ForegroundColor Yellow
-    Write-Host "⚡ VELOCIDAD PROMEDIO:     $([math]::Round(60 / $avgTimePerFile, 1)) archivos/minuto" -ForegroundColor Yellow
+    Write-Host "TIEMPO TOTAL:          $("{0:hh\:mm\:ss}" -f $totalElapsed)" -ForegroundColor Yellow
+    Write-Host "PROMEDIO POR ARCHIVO:   $([math]::Round($avgTimePerFile, 2)) segundos" -ForegroundColor Yellow
+    Write-Host "VELOCIDAD PROMEDIO:     $([math]::Round(60 / $avgTimePerFile, 1)) archivos/minuto" -ForegroundColor Yellow
 }
 Write-Host ""
-Write-Host "📈 ESTADÍSTICAS FINALES:" -ForegroundColor Cyan
-Write-Host "  • Total en carpeta:      $totalFiles replays" -ForegroundColor White
-Write-Host "  • Saltados (ya exist.):  $skippedCount" -ForegroundColor Cyan
-Write-Host "  • Procesados ahora:      $processedCount" -ForegroundColor White
-Write-Host "  • Exitosos:              $successCount" -ForegroundColor Green
-Write-Host "  • Con errores:           $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { "Red" } else { "Gray" })
+Write-Host "ESTADISTICAS FINALES:" -ForegroundColor Cyan
+Write-Host "  - Total en carpeta:      $totalFiles replays" -ForegroundColor White
+Write-Host "  - Saltados (ya exist.):  $skippedCount" -ForegroundColor Cyan
+Write-Host "  - Procesados ahora:      $processedCount" -ForegroundColor White
+Write-Host "  - Exitosos:              $successCount" -ForegroundColor Green
+Write-Host "  - Con errores:           $errorCount" -ForegroundColor $(if ($errorCount -gt 0) { "Red" } else { "Gray" })
 if ($processedCount -gt 0) {
-    Write-Host "  • Tasa de éxito:         $([math]::Round(($successCount / $processedCount) * 100, 1))%" -ForegroundColor $(if ($errorCount -eq 0) { "Green" } else { "Yellow" })
+    $successRate = [math]::Round(($successCount / $processedCount) * 100, 1)
+    Write-Host "  - Tasa de exito:         $successRate%" -ForegroundColor $(if ($errorCount -eq 0) { "Green" } else { "Yellow" })
 }
 Write-Host ""
 $totalJsonFiles = (Get-ChildItem -Path $json_dir -Filter "*.json" -ErrorAction SilentlyContinue | Measure-Object).Count
-Write-Host "📄 ARCHIVOS GENERADOS:" -ForegroundColor Cyan
-Write-Host "  • $output_csv" -ForegroundColor White
-Write-Host "    └─ Formato texto original (lectura humana)" -ForegroundColor Gray
-Write-Host "  • $structured_csv" -ForegroundColor White
-Write-Host "    └─ CSV estructurado para Excel/análisis" -ForegroundColor Gray
-Write-Host "  • $json_dir\" -ForegroundColor White
-Write-Host "    └─ $totalJsonFiles archivos JSON totales ($successCount nuevos)" -ForegroundColor Gray
+Write-Host "ARCHIVOS GENERADOS:" -ForegroundColor Cyan
+if ($ExportCombinedText) {
+    Write-Host "  - $output_csv" -ForegroundColor White
+    Write-Host "    -> Formato texto original (lectura humana)" -ForegroundColor Gray
+}
+Write-Host "  - $structured_csv" -ForegroundColor White
+Write-Host "    -> CSV estructurado para Excel/analisis" -ForegroundColor Gray
+Write-Host "  - $json_dir\" -ForegroundColor White
+$jsonNewCount = $successCount
+$jsonMsg = '{0} archivos JSON totales ({1} nuevos)' -f $totalJsonFiles, $jsonNewCount
+Write-Host "    -> $jsonMsg" -ForegroundColor Gray
 Write-Host "=" * 60 -ForegroundColor Gray
 
 # Remove ANSI escape sequences (color codes) from the text CSV file
-if (Test-Path $output_csv) {
+if ($ExportCombinedText -and (Test-Path $output_csv)) {
     $content = Get-Content $output_csv -Raw
     $cleanContent = $content -replace '\x1b\[[0-9;]*m', ''
     Set-Content -Path $output_csv -Value $cleanContent
@@ -616,11 +694,11 @@ if (Test-Path $output_csv) {
 
 Write-Host ""
 if ($filesToProcess -eq 0) {
-    Write-Host "✅ NO HAY NUEVOS REPLAYS - Todos los archivos ya estaban procesados" -ForegroundColor Green
+    Write-Host 'NO HAY NUEVOS REPLAYS - Todos los archivos ya estaban procesados' -ForegroundColor Green
 } elseif ($errorCount -eq 0) {
-    Write-Host "✅ PROCESAMIENTO EXITOSO - ¡Todos los archivos nuevos fueron procesados correctamente!" -ForegroundColor Green
+    Write-Host 'PROCESAMIENTO EXITOSO - Todos los archivos nuevos fueron procesados correctamente!' -ForegroundColor Green
 } else {
-    Write-Host "⚠️  PROCESAMIENTO COMPLETADO CON ADVERTENCIAS - $errorCount archivos tuvieron errores" -ForegroundColor Yellow
+    Write-Host "PROCESAMIENTO COMPLETADO CON ADVERTENCIAS - $errorCount archivos tuvieron errores" -ForegroundColor Yellow
 }
 
 # Check talent extraction quality by analyzing the structured CSV
@@ -633,43 +711,41 @@ if (Test-Path $structured_csv) {
         $talentExtractionRate = if ($totalPlayers -gt 0) { [math]::Round(($playersWithAllTalents / $totalPlayers) * 100, 1) } else { 0 }
         
         Write-Host ""
-        Write-Host "🎯 CALIDAD DE EXTRACCIÓN DE TALENTOS:" -ForegroundColor Cyan
-        Write-Host "  • Jugadores analizados:      $totalPlayers" -ForegroundColor White
-        Write-Host "  • Con todos los talentos:    $playersWithAllTalents ($talentExtractionRate%)" -ForegroundColor Green
-        Write-Host "  • Con talentos parciales:    $($totalPlayers - $playersWithAllTalents) ($([math]::Round((($totalPlayers - $playersWithAllTalents) / $totalPlayers) * 100, 1))%)" -ForegroundColor Yellow
-        Write-Host "    ↳ Nota: Talentos parciales son normales en partidas cortas" -ForegroundColor Gray
+        Write-Host "CALIDAD DE EXTRACCION DE TALENTOS:" -ForegroundColor Cyan
+        Write-Host "  - Jugadores analizados:      $totalPlayers" -ForegroundColor White
+        $rateStr = $talentExtractionRate.ToString() + '%'
+        Write-Host "  - Con todos los talentos:    $playersWithAllTalents ($rateStr)" -ForegroundColor Green
+        $partialCount = $totalPlayers - $playersWithAllTalents
+        $partialRate = [math]::Round(($partialCount / $totalPlayers) * 100, 1)
+        $partialRateStr = $partialRate.ToString() + '%'
+        Write-Host ('  - Con talentos parciales:    ' + $partialCount + ' (' + $partialRateStr + ')') -ForegroundColor Yellow
+        Write-Host '    Nota: Talentos parciales son normales en partidas cortas' -ForegroundColor Gray
     }
 }
 # Fin del análisis de calidad de extracción de talentos
 
 Write-Host ""
-Write-Host "💡 CONSEJOS DE USO:" -ForegroundColor Yellow
-Write-Host "  📖 combined_output.csv     → Para lectura humana y revisión manual" -ForegroundColor Gray
-Write-Host "  📊 structured_data.csv     → Para Excel, Power BI, análisis estadístico" -ForegroundColor Gray
-Write-Host "  🔧 json_output/            → Para scripts automáticos y programación" -ForegroundColor Gray
+Write-Host 'CONSEJOS DE USO:' -ForegroundColor Yellow
+if ($ExportCombinedText) {
+    Write-Host '  - combined_output.csv     -> Para lectura humana y revision manual' -ForegroundColor Gray
+}
+Write-Host '  - structured_data.csv     -> Para Excel, Power BI, analisis estadistico' -ForegroundColor Gray
+Write-Host '  - json_output/            -> Para scripts automaticos y programacion' -ForegroundColor Gray
 Write-Host ""
-Write-Host "⚙️ CONFIGURACIÓN DE LOTES:" -ForegroundColor Yellow
-Write-Host "  Para procesar solo N archivos de prueba, modifica la línea 34:" -ForegroundColor Gray
-Write-Host "  'Select-Object -First 10' (cambia 10 por el número deseado)" -ForegroundColor Gray
-Write-Host "  Para procesar TODOS los archivos, elimina '| Select-Object -First 10'" -ForegroundColor Gray
+Write-Host 'EXTRACCION DE DATOS COMPLETADA!' -ForegroundColor Green
+Write-Host '   Todas las estadisticas, talentos y datos de jugadores extraidos correctamente' -ForegroundColor Green
 Write-Host ""
-Write-Host "🎯 ¡EXTRACCIÓN DE DATOS COMPLETADA!" -ForegroundColor Green
-Write-Host "   Todas las estadísticas, talentos y datos de jugadores extraídos correctamente" -ForegroundColor Green
+Write-Host 'MEJORAS IMPLEMENTADAS EN ESTA VERSION:' -ForegroundColor Magenta
+Write-Host '  [OK] Sistema de extraccion de talentos MEJORADO' -ForegroundColor Green
+Write-Host '  [OK] Soporte especial para Chromie (niveles 1,2,5,8,11,14,18)' -ForegroundColor Green
+Write-Host '  [OK] Mapeo corregido de TalentSlotId (0-2: L1, 3-5: L4, 6-8: L7, etc.)' -ForegroundColor Green
+Write-Host '  [OK] Manejo robusto de timestamps vacios o corruptos' -ForegroundColor Green
+Write-Host '  [OK] Ordenamiento por tiempo de seleccion de talentos' -ForegroundColor Green
+Write-Host '  [OK] Analisis de calidad de extraccion en tiempo real' -ForegroundColor Green
+Write-Host '  [OK] Contador de progreso con estadisticas detalladas' -ForegroundColor Green
+Write-Host '  [OK] Estimacion de tiempo y velocidad de procesamiento' -ForegroundColor Green
 Write-Host ""
-Write-Host "🔧 MEJORAS IMPLEMENTADAS EN ESTA VERSIÓN:" -ForegroundColor Magenta
-Write-Host "  ✅ Sistema de extracción de talentos MEJORADO" -ForegroundColor Green
-Write-Host "  ✅ Soporte especial para Chromie (niveles 1,2,5,8,11,14,18)" -ForegroundColor Green
-Write-Host "  ✅ Mapeo corregido de TalentSlotId (0-2: L1, 3-5: L4, 6-8: L7, etc.)" -ForegroundColor Green
-Write-Host "  ✅ Manejo robusto de timestamps vacíos o corruptos" -ForegroundColor Green
-Write-Host "  ✅ Ordenamiento por tiempo de selección de talentos" -ForegroundColor Green
-Write-Host "  ✅ Análisis de calidad de extracción en tiempo real" -ForegroundColor Green
-Write-Host "  ✅ Contador de progreso con estadísticas detalladas" -ForegroundColor Green
-Write-Host "  ✅ Estimación de tiempo y velocidad de procesamiento" -ForegroundColor Green
-Write-Host ""
-Write-Host "📊 ESTADÍSTICAS DE TALENTOS:" -ForegroundColor Cyan
-Write-Host "  • Los talentos aparecen en orden cronológico correcto" -ForegroundColor White
-Write-Host "  • Espacios vacíos indican niveles no alcanzados (partidas cortas)" -ForegroundColor White
-Write-Host "  • Tasa de extracción completa mejorada significativamente" -ForegroundColor White
-
-Write-Host "Archivos seleccionados para procesar:" -ForegroundColor Yellow
-$replay_files | ForEach-Object { Write-Host $_.Name -ForegroundColor Cyan }
+Write-Host 'ESTADISTICAS DE TALENTOS:' -ForegroundColor Cyan
+Write-Host '  - Los talentos aparecen en orden cronologico correcto' -ForegroundColor White
+Write-Host '  - Espacios vacios indican niveles no alcanzados (partidas cortas)' -ForegroundColor White
+Write-Host '  - Tasa de extraccion completa mejorada significativamente' -ForegroundColor White
