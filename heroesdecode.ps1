@@ -1,4 +1,4 @@
-# ====================================================================
+﻿# ====================================================================
 # FLAGS DE EJECUCION (performance / logging)
 # $ExportCombinedText: genera combined_output.csv (texto) [default: $false]
 # $DebugLog: habilita logs detallados por jugador/talento [default: $false]
